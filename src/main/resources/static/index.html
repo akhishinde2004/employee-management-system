@@ -5,25 +5,53 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Employee Management System</title>
 <style>
-  body { font-family: Arial, sans-serif; max-width: 900px; margin: auto; padding: 16px; }
-  section { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
-  input, select, button { padding: 6px; margin: 3px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  td, th { border: 1px solid #ddd; padding: 6px; text-align: left; }
-  #msg { color: #b00020; position: sticky; top: 0; background: #fff; }
+:root{--ink:#12343b;--paper:#eef3f3;--card:#fff;--line:#d5e0e0;--accent:#0f766e;--danger:#b42318}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{background:var(--ink);color:#fff;padding:24px max(16px,calc((100% - 960px)/2)) 20px}
+h1{margin:0;font-size:28px;font-weight:600}
+nav a{color:#bfe3df;margin-right:18px;text-decoration:none}nav a:hover{text-decoration:underline}
+#stats{display:flex;flex-wrap:wrap;gap:36px;margin:16px 0}
+#stats b{display:block;font-size:30px;line-height:1.1}
+main{max-width:992px;margin:auto;padding:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px;overflow-x:auto}
+h2{margin:0 0 12px;font-size:19px}h3{margin:20px 0 4px;font-size:16px}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+input,select{font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+input:not([type=date]){flex:1;min-width:160px}
+button{font:inherit;padding:8px 16px;border:0;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer}
+button:hover{filter:brightness(1.12)}
+:focus-visible{outline:2px solid #f0a202;outline-offset:2px}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+th,td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-weight:600;background:#f5f9f9}
+td button{padding:5px 12px;margin-right:6px}
+button.danger{background:#fff;color:var(--danger);border:1px solid var(--danger)}
+.tag{padding:2px 10px;border-radius:20px;font-size:13px}
+.PRESENT,.APPROVED{background:#dcf3e4;color:#166534}
+.ABSENT,.REJECTED{background:#fde4e2;color:var(--danger)}
+.PENDING{background:#fdf0cd;color:#854d0e}
+#msg{position:sticky;top:8px;margin:0 0 12px;padding:10px 14px;background:#fde4e2;color:var(--danger);border-radius:6px}
+#msg:empty{display:none}
 </style>
 </head>
 <body>
-<h1>Employee Management System</h1>
-<p id="msg"></p>
+<header>
+  <h1>Employee Management System</h1>
+  <div id="stats"></div>
+  <nav><a href="#setup">Departments and roles</a><a href="#people">Employees</a><a href="#attendance">Attendance</a><a href="#leave">Leave</a></nav>
+</header>
+<main>
+<p id="msg" role="alert"></p>
 
-<section>
+<section id="setup">
   <h2>Department and Role</h2>
   <form id="deptForm"><input name="name" placeholder="Department name"><button>Add Department</button></form>
   <form id="roleForm"><input name="name" placeholder="Role name"><button>Add Role</button></form>
 </section>
 
-<section>
+<section id="people">
   <h2>Employees</h2>
   <form id="empForm">
     <input name="name" placeholder="Name">
@@ -36,7 +64,7 @@
     <tbody id="empRows"></tbody></table>
 </section>
 
-<section>
+<section id="attendance">
   <h2>Attendance</h2>
   <form id="attForm">
     <select name="employee" required></select>
@@ -49,7 +77,7 @@
   <table><thead><tr><th>Employee</th><th>Present</th><th>Absent</th></tr></thead><tbody id="reportRows"></tbody></table>
 </section>
 
-<section>
+<section id="leave">
   <h2>Leave</h2>
   <form id="leaveForm">
     <select name="employee" required></select>
@@ -61,6 +89,8 @@
   <table><thead><tr><th>Employee</th><th>From</th><th>To</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
     <tbody id="leaveRows"></tbody></table>
 </section>
+
+</main>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -88,13 +118,23 @@ function button(label, onClick) {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = label;
+  if (label === 'Delete' || label === 'Reject') b.className = 'danger';
   b.onclick = onClick;
   return b;
 }
 
 function row(values, buttons = []) {
   const tr = document.createElement('tr');
-  values.forEach(value => tr.insertCell().textContent = value ?? '-');
+  values.forEach(value => {
+    const cell = tr.insertCell();
+    const text = value ?? '-';
+    if (['PRESENT', 'ABSENT', 'PENDING', 'APPROVED', 'REJECTED'].includes(text)) {
+      const tag = document.createElement('span');
+      tag.className = 'tag ' + text;
+      tag.textContent = text;
+      cell.append(tag);
+    } else cell.textContent = text;
+  });
   if (buttons.length) tr.insertCell().append(...buttons);
   return tr;
 }
@@ -123,6 +163,15 @@ async function load() {
   fill($('empForm').elements.role, roles);
   fill($('attForm').elements.employee, employees);
   fill($('leaveForm').elements.employee, employees);
+
+  $('stats').replaceChildren(...[['Employees', employees.length], ['Departments', departments.length],
+    ['Pending leaves', leaves.filter(l => l.status === 'PENDING').length]].map(([label, count]) => {
+    const box = document.createElement('div');
+    const number = document.createElement('b');
+    number.textContent = count;
+    box.append(number, label);
+    return box;
+  }));
 
   $('empRows').replaceChildren(...employees.map(e => row(
     [e.id, e.name, e.email, e.department?.name, e.role?.name],
