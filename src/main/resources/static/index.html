@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee Management System</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 900px; margin: auto; padding: 16px; }
+  section { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+  input, select, button { padding: 6px; margin: 3px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  td, th { border: 1px solid #ddd; padding: 6px; text-align: left; }
+  #msg { color: #b00020; position: sticky; top: 0; background: #fff; }
+</style>
+</head>
+<body>
+<h1>Employee Management System</h1>
+<p id="msg"></p>
+
+<section>
+  <h2>Department and Role</h2>
+  <form id="deptForm"><input name="name" placeholder="Department name"><button>Add Department</button></form>
+  <form id="roleForm"><input name="name" placeholder="Role name"><button>Add Role</button></form>
+</section>
+
+<section>
+  <h2>Employees</h2>
+  <form id="empForm">
+    <input name="name" placeholder="Name">
+    <input name="email" placeholder="Email">
+    <select name="department" required></select>
+    <select name="role" required></select>
+    <button id="empButton">Add Employee</button>
+  </form>
+  <table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Actions</th></tr></thead>
+    <tbody id="empRows"></tbody></table>
+</section>
+
+<section>
+  <h2>Attendance</h2>
+  <form id="attForm">
+    <select name="employee" required></select>
+    <input type="date" name="date" required>
+    <select name="status"><option>PRESENT</option><option>ABSENT</option></select>
+    <button>Mark</button>
+  </form>
+  <table><thead><tr><th>Employee</th><th>Date</th><th>Status</th></tr></thead><tbody id="attRows"></tbody></table>
+  <h3>Attendance Report</h3>
+  <table><thead><tr><th>Employee</th><th>Present</th><th>Absent</th></tr></thead><tbody id="reportRows"></tbody></table>
+</section>
+
+<section>
+  <h2>Leave</h2>
+  <form id="leaveForm">
+    <select name="employee" required></select>
+    <input type="date" name="fromDate" required>
+    <input type="date" name="toDate" required>
+    <input name="reason" placeholder="Reason">
+    <button>Apply</button>
+  </form>
+  <table><thead><tr><th>Employee</th><th>From</th><th>To</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody id="leaveRows"></tbody></table>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+let editId = null;
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(data?.error || 'Request failed: ' + res.status);
+  return data;
+}
+
+async function run(action) {
+  $('msg').textContent = '';
+  try { await action(); await load(); }
+  catch (error) { $('msg').textContent = error.message; }
+}
+
+function button(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.onclick = onClick;
+  return b;
+}
+
+function row(values, buttons = []) {
+  const tr = document.createElement('tr');
+  values.forEach(value => tr.insertCell().textContent = value ?? '-');
+  if (buttons.length) tr.insertCell().append(...buttons);
+  return tr;
+}
+
+function fill(select, items) {
+  const current = select.value;
+  select.replaceChildren(...items.map(item => new Option(item.name, item.id)));
+  if (current) select.value = current;
+}
+
+function editEmployee(e) {
+  const f = $('empForm');
+  editId = e.id;
+  f.elements.name.value = e.name;
+  f.elements.email.value = e.email;
+  f.elements.department.value = e.department?.id;
+  f.elements.role.value = e.role?.id;
+  $('empButton').textContent = 'Update Employee';
+}
+
+async function load() {
+  const [departments, roles, employees, attendance, leaves, report] = await Promise.all(
+    ['/departments', '/roles', '/employees', '/attendance', '/leaves', '/attendance/report'].map(url => api(url)));
+
+  fill($('empForm').elements.department, departments);
+  fill($('empForm').elements.role, roles);
+  fill($('attForm').elements.employee, employees);
+  fill($('leaveForm').elements.employee, employees);
+
+  $('empRows').replaceChildren(...employees.map(e => row(
+    [e.id, e.name, e.email, e.department?.name, e.role?.name],
+    [button('Edit', () => editEmployee(e)),
+     button('Delete', () => confirm('Delete ' + e.name + '?') && run(() => api('/employees/' + e.id, 'DELETE')))])));
+
+  $('attRows').replaceChildren(...attendance.map(a => row([a.employee.name, a.date, a.status])));
+
+  $('reportRows').replaceChildren(...report.map(r => row([r.name, r.present, r.absent])));
+
+  $('leaveRows').replaceChildren(...leaves.map(l => row(
+    [l.employee.name, l.fromDate, l.toDate, l.reason, l.status],
+    l.status !== 'PENDING' ? [] : ['APPROVED', 'REJECTED'].map(value =>
+      button(value === 'APPROVED' ? 'Approve' : 'Reject',
+        () => run(() => api(`/leaves/${l.id}/status?value=${value}`, 'PUT')))))));
+}
+
+function onSubmit(id, action) {
+  $(id).onsubmit = event => {
+    event.preventDefault();
+    const form = event.target;
+    run(async () => { await action(Object.fromEntries(new FormData(form))); form.reset(); });
+  };
+}
+
+onSubmit('deptForm', data => api('/departments', 'POST', data));
+onSubmit('roleForm', data => api('/roles', 'POST', data));
+onSubmit('empForm', async data => {
+  const employee = { name: data.name, email: data.email,
+    department: { id: data.department }, role: { id: data.role } };
+  await api(editId ? '/employees/' + editId : '/employees', editId ? 'PUT' : 'POST', employee);
+  editId = null;
+  $('empButton').textContent = 'Add Employee';
+});
+onSubmit('attForm', data => api('/attendance', 'POST', { ...data, employee: { id: data.employee } }));
+onSubmit('leaveForm', data => api('/leaves', 'POST', { ...data, employee: { id: data.employee } }));
+
+run(async () => {});
+</script>
+</body>
+</html>
